@@ -61,4 +61,49 @@ def get_llm_response(user_message: str) -> str:
             model="openai/gpt-oss-120b",
             messages=[
                 {"role": "system", "content": prompt},
-                {"role":
+                {"role": "user", "content": user_message}
+            ],
+            temperature=0.5,
+            max_tokens=700
+        )
+        raw = completion.choices[0].message.content.strip()
+        data = json.loads(raw)
+        vibe = data.get("vibe", "")
+        lines = [f"**Vibra:** {vibe}\n"]
+        for s in data.get("searches", []):
+            platform = s.get("platform", "Web")
+            query = s.get("query", "")
+            if query:
+                lines.append(f"• [{platform}: {query}]({make_link(platform, query)})")
+        return "\n".join(lines) if len(lines) > 1 else "No pude generar búsquedas."
+    except Exception as e:
+        logger.error(str(e))
+        q = urllib.parse.quote_plus(user_message)
+        return (
+            f"• [YouTube](https://www.youtube.com/results?search_query={q})\n"
+            f"• [TikTok](https://www.tiktok.com/search?q={q})\n"
+            f"• [Instagram](https://www.instagram.com/explore/search/keyword/?q={q})\n"
+            f"• [Facebook](https://www.facebook.com/search/top/?q={q})\n"
+            f"• [X](https://x.com/search?q={q})\n"
+            f"• [Web](https://www.google.com/search?q={q})"
+        )
+
+async def handle_feel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    text = update.message.text or ""
+    if len(text.strip()) < 3:
+        await update.message.reply_text("Escribe algo más largo.")
+        return
+    await update.message.reply_chat_action("typing")
+    response = await asyncio.to_thread(get_llm_response, text)
+    await update.message.reply_text(response, parse_mode="Markdown", disable_web_page_preview=True)
+
+def main():
+    app = Application.builder().token(TELEGRAM_TOKEN).build()
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("help", help_command))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_feel))
+    print("Bot corriendo")
+    app.run_polling()
+
+if __name__ == "__main__":
+    main()
