@@ -12,56 +12,80 @@ try:
 except ImportError:
     GROQ_AVAILABLE = False
 
-logging.basicConfig(
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
-)
+logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "YOUR_TELEGRAM_BOT_TOKEN_HERE")
+TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 
-SYSTEM_PROMPT = (
-    "You are Feel, a discovery assistant. "
-    "The user describes a feeling or thought. "
-    "IMPORTANT: Reply in the EXACT same language the user used. "
-    "If the user writes in Russian, reply in Russian. If in English, reply in English. If in Spanish, reply in Spanish. "
-    "Reply ONLY in this JSON format (no extra text):\n"
-    '{"vibe": "short interpretation in the user language", "searches": [{"platform": "YouTube", "query": "search terms in user language"}, '
-    '{"platform": "TikTok", "query": "terms"}, {"platform": "X", "query": "terms"}, '
-    '{"platform": "Instagram", "query": "terms"}, {"platform": "Web", "query": "terms"}]}'
-)
-
-def make_link(platform: str, query: str) -> str:
+def make_link(platform, query):
     q = urllib.parse.quote_plus(query)
     p = platform.lower()
     if p == "youtube":
         return f"https://www.youtube.com/results?search_query={q}"
-    elif p == "tiktok":
+    if p == "tiktok":
         return f"https://www.tiktok.com/search?q={q}"
-    elif p in ["x", "twitter"]:
-        return f"https://x.com/search?q={q}&src=typed_query"
-    elif p == "instagram":
+    if p in ["x", "twitter"]:
+        return f"https://x.com/search?q={q}"
+    if p == "instagram":
         return f"https://www.instagram.com/explore/search/keyword/?q={q}"
-    else:
-        return f"https://www.google.com/search?q={q}"
+    return f"https://www.google.com/search?q={q}"
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await update.message.reply_text(
-        "Hola. Soy Feel.\n\n"
-        "Dime lo que sientes o lo que estás buscando (en cualquier idioma).\n"
-        "Te doy links directos."
-    )
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("Hola. Soy Feel. Dime lo que sientes (cualquier idioma).")
 
-async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await update.message.reply_text("Escribe lo que sientes. Te doy links listos. Puedes escribir en cualquier idioma.")
+async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("Escribe lo que sientes. Te doy links.")
 
 def get_llm_response(user_message: str) -> str:
     if not GROQ_AVAILABLE or not GROQ_API_KEY:
         return "IA no disponible."
-
     try:
         client = Groq(api_key=GROQ_API_KEY)
+        prompt = (
+            "Reply in the EXACT same language as the user message. "
+            "Return ONLY JSON: {\"vibe\": \"interpretation\", \"searches\": [{\"platform\": \"YouTube\", \"query\": \"terms\"}, {\"platform\": \"TikTok\", \"query\": \"terms\"}, {\"platform\": \"X\", \"query\": \"terms\"}]}"
+        )
         completion = client.chat.completions.create(
             model="openai/gpt-oss-120b",
             messages=[
-                {"role": "system", "content": SYSTEM
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": user_message}
+            ],
+            temperature=0.5,
+            max_tokens=500
+        )
+        raw = completion.choices[0].message.content.strip()
+        data = json.loads(raw)
+        vibe = data.get("vibe", "")
+        lines = [f"**Vibra:** {vibe}\n"]
+        for s in data.get("searches", []):
+            platform = s.get("platform", "Web")
+            query = s.get("query", "")
+            if query:
+                lines.append(f"• [{platform}: {query}]({make_link(platform, query)})")
+        return "\n".join(lines)
+    except Exception as e:
+        logger.error(str(e))
+        q = urllib.parse.quote_plus(user_message)
+        return f"• [YouTube](https://www.youtube.com/results?search_query={q})\n• [Google](https://www.google.com/search?q={q})"
+
+async def handle_feel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    text = update.message.text or ""
+    if len(text.strip()) < 3:
+        await update.message.reply_text("Escribe algo más largo.")
+        return
+    await update.message.reply_chat_action("typing")
+    response = await asyncio.to_thread(get_llm_response, text)
+    await update.message.reply_text(response, parse_mode="Markdown", disable_web_page_preview=True)
+
+def main():
+    app = Application.builder().token(TELEGRAM_TOKEN).build()
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("help", help_command))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_feel))
+    print("Bot corriendo")
+    app.run_polling()
+
+if __name__ == "__main__":
+    main()
