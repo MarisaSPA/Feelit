@@ -77,7 +77,7 @@ def get_llm_response(user_message: str) -> str:
     try:
         client = Groq(api_key=GROQ_API_KEY)
         completion = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",  # Fast and good free model on Groq
+            model="openai/gpt-oss-120b",  # Fast and good free model on Groq
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": user_message}
