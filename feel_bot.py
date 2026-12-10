@@ -23,8 +23,9 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 SYSTEM_PROMPT = (
     "Eres Feel, un asistente de descubrimiento. "
     "El usuario describe algo que siente o busca. "
+    "Responde en el MISMO idioma que use el usuario. "
     "Responde SOLO en este formato JSON (sin texto extra):\n"
-    '{"vibe": "breve interpretacion", "searches": [{"platform": "YouTube", "query": "terminos"}, '
+    '{"vibe": "breve interpretacion en el idioma del usuario", "searches": [{"platform": "YouTube", "query": "terminos en el idioma del usuario"}, '
     '{"platform": "TikTok", "query": "terminos"}, {"platform": "X", "query": "terminos"}, '
     '{"platform": "Instagram", "query": "terminos"}, {"platform": "Web", "query": "terminos"}]}'
 )
@@ -46,12 +47,12 @@ def make_link(platform: str, query: str) -> str:
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
         "Hola. Soy Feel.\n\n"
-        "Dime lo que sientes o lo que estás buscando.\n"
+        "Dime lo que sientes o lo que estás buscando (en cualquier idioma).\n"
         "Te doy links directos."
     )
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await update.message.reply_text("Escribe lo que sientes. Te doy links listos.")
+    await update.message.reply_text("Escribe lo que sientes. Te doy links listos. Puedes escribir en cualquier idioma.")
 
 def get_llm_response(user_message: str) -> str:
     if not GROQ_AVAILABLE or not GROQ_API_KEY:
